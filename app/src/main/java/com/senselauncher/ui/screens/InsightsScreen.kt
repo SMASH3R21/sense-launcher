@@ -3,7 +3,9 @@ package com.senselauncher.ui.screens
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -23,12 +25,15 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
+import androidx.compose.material.icons.rounded.AccessibilityNew
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.DeleteForever
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.QueryStats
 import androidx.compose.material.icons.rounded.RadioButtonUnchecked
+import androidx.compose.material.icons.rounded.Speed
+import androidx.compose.material.icons.rounded.SwipeDown
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -50,10 +55,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.senselauncher.data.apps.AppInfo
+import com.senselauncher.data.prefs.PullDownAction
+import com.senselauncher.data.prefs.RefreshRateMode
 import com.senselauncher.intelligence.PredictionEngine
 import com.senselauncher.ui.LauncherUiState
 import com.senselauncher.ui.theme.EmeraldAccent
@@ -64,26 +72,36 @@ import com.senselauncher.ui.theme.TextMuted
 import com.senselauncher.ui.theme.TextPrimary
 import com.senselauncher.ui.theme.TextSecondary
 
+private val CardShape18 = RoundedCornerShape(18.dp)
+private val CardShape16 = RoundedCornerShape(16.dp)
+private val CardShape14 = RoundedCornerShape(14.dp)
+private val ChipShape = RoundedCornerShape(999.dp)
+
 @Composable
 fun InsightsScreen(
     state: LauncherUiState,
     appLookup: (String) -> AppInfo?,
+    accessibilityFallbackEnabled: Boolean,
     onBack: () -> Unit,
     onRequestDefaultLauncher: () -> Unit,
     onOpenUsageAccess: () -> Unit,
+    onOpenAccessibilitySettings: () -> Unit,
+    onRefreshRateModeChanged: (RefreshRateMode) -> Unit,
+    onPullDownActionChanged: (PullDownAction) -> Unit,
     onToggleContextSignals: (Boolean) -> Unit,
     onToggleSequenceLearning: (Boolean) -> Unit,
     onToggleShowReasons: (Boolean) -> Unit,
     onPredictionSlotsChanged: (Int) -> Unit,
     onUnhideApp: (String) -> Unit,
-    onResetData: () -> Unit
+    onResetData: () -> Unit,
+    modifier: Modifier = Modifier
 ) {
     var confirmReset by remember { mutableStateOf(false) }
 
     Column(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxSize()
-            .background(Color(0xF2020617))
+            .background(Color(0xF5020617))
             .windowInsetsPadding(WindowInsets.statusBars)
             .windowInsetsPadding(WindowInsets.navigationBars)
             .verticalScroll(rememberScrollState())
@@ -105,7 +123,7 @@ fun InsightsScreen(
             }
             Spacer(modifier = Modifier.width(4.dp))
             Text(
-                text = "Insights & Intelligence",
+                text = "Insights & Settings",
                 color = TextPrimary,
                 fontSize = 20.sp,
                 fontWeight = FontWeight.SemiBold
@@ -116,9 +134,9 @@ fun InsightsScreen(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(14.dp))
+                .clip(CardShape14)
                 .background(Color(0x33064E3B))
-                .border(1.dp, Color(0x4434D399), RoundedCornerShape(14.dp))
+                .border(1.dp, Color(0x4434D399), CardShape14)
                 .padding(horizontal = 14.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
@@ -144,14 +162,14 @@ fun InsightsScreen(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(18.dp))
+                .clip(CardShape18)
                 .background(GlassCard)
-                .border(1.dp, GlassBorder, RoundedCornerShape(18.dp))
+                .border(1.dp, GlassBorder, CardShape18)
         ) {
             SetupRow(
                 icon = Icons.Rounded.Home,
                 title = "Default Home Launcher",
-                subtitle = if (state.isDefaultLauncher) "Sense is your active launcher" else "Tap to set Sense as your default",
+                subtitle = if (state.isDefaultLauncher) "Sense is active (app shortcuts enabled)" else "Tap to set Sense as default & enable app shortcuts",
                 done = state.isDefaultLauncher,
                 onClick = onRequestDefaultLauncher
             )
@@ -162,6 +180,98 @@ fun InsightsScreen(
                 subtitle = if (state.hasUsageAccess) "Connected for Day-1 smart suggestions" else "Optional: import last 21 days locally",
                 done = state.hasUsageAccess,
                 onClick = onOpenUsageAccess
+            )
+        }
+
+        Spacer(modifier = Modifier.height(22.dp))
+
+        // Display & Gestures section
+        SectionLabel("DISPLAY & GESTURES")
+        Spacer(modifier = Modifier.height(8.dp))
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(CardShape18)
+                .background(GlassCard)
+                .border(1.dp, GlassBorder, CardShape18)
+                .padding(vertical = 12.dp)
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Icon(Icons.Rounded.Speed, contentDescription = null, tint = SkyAccent, modifier = Modifier.size(20.dp))
+                Spacer(modifier = Modifier.width(10.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text("Refresh Rate", color = TextPrimary, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+                    Text(state.refreshRateSummary, color = TextSecondary, fontSize = 12.sp)
+                }
+            }
+            Spacer(modifier = Modifier.height(10.dp))
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState())
+                    .padding(horizontal = 16.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                RefreshRateMode.entries.forEach { mode ->
+                    OptionChip(
+                        label = mode.label,
+                        selected = state.settings.refreshRateMode == mode,
+                        onClick = { onRefreshRateModeChanged(mode) }
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.height(14.dp))
+            HorizontalDivider(color = Color(0x22FFFFFF), modifier = Modifier.padding(horizontal = 16.dp))
+            Spacer(modifier = Modifier.height(14.dp))
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Icon(Icons.Rounded.SwipeDown, contentDescription = null, tint = SkyAccent, modifier = Modifier.size(20.dp))
+                Spacer(modifier = Modifier.width(10.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text("Home Pull-Down Gesture", color = TextPrimary, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+                    Text(state.settings.pullDownAction.description, color = TextSecondary, fontSize = 12.sp)
+                }
+            }
+            Spacer(modifier = Modifier.height(10.dp))
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState())
+                    .padding(horizontal = 16.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                PullDownAction.entries.forEach { action ->
+                    OptionChip(
+                        label = action.label,
+                        selected = state.settings.pullDownAction == action,
+                        onClick = { onPullDownActionChanged(action) }
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.height(12.dp))
+            HorizontalDivider(color = Color(0x22FFFFFF), modifier = Modifier.padding(horizontal = 16.dp))
+            SetupRow(
+                icon = Icons.Rounded.AccessibilityNew,
+                title = "Pull-Down Fallback Service",
+                subtitle = if (accessibilityFallbackEnabled) {
+                    "Enabled for devices blocking status bar expansion"
+                } else {
+                    "Optional: only enable if pull-down doesn't open the shade"
+                },
+                done = accessibilityFallbackEnabled,
+                onClick = onOpenAccessibilitySettings
             )
         }
 
@@ -198,9 +308,9 @@ fun InsightsScreen(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(18.dp))
+                    .clip(CardShape18)
                     .background(GlassCard)
-                    .border(1.dp, GlassBorder, RoundedCornerShape(18.dp))
+                    .border(1.dp, GlassBorder, CardShape18)
                     .padding(16.dp)
             ) {
                 Text(
@@ -249,9 +359,9 @@ fun InsightsScreen(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(18.dp))
+                .clip(CardShape18)
                 .background(GlassCard)
-                .border(1.dp, GlassBorder, RoundedCornerShape(18.dp))
+                .border(1.dp, GlassBorder, CardShape18)
                 .padding(vertical = 6.dp)
         ) {
             ToggleRow(
@@ -304,9 +414,9 @@ fun InsightsScreen(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(18.dp))
+                    .clip(CardShape18)
                     .background(GlassCard)
-                    .border(1.dp, GlassBorder, RoundedCornerShape(18.dp))
+                    .border(1.dp, GlassBorder, CardShape18)
                     .padding(12.dp)
             ) {
                 state.settings.hiddenPackages.forEach { pkg ->
@@ -336,11 +446,11 @@ fun InsightsScreen(
                 containerColor = Color(0x33EF4444),
                 contentColor = Color(0xFFFCA5A5)
             ),
-            shape = RoundedCornerShape(16.dp),
+            shape = CardShape16,
             modifier = Modifier
                 .fillMaxWidth()
                 .height(50.dp)
-                .border(1.dp, Color(0x55EF4444), RoundedCornerShape(16.dp))
+                .border(1.dp, Color(0x55EF4444), CardShape16)
         ) {
             Icon(Icons.Rounded.DeleteForever, contentDescription = null, modifier = Modifier.size(18.dp))
             Spacer(modifier = Modifier.width(8.dp))
@@ -379,6 +489,29 @@ fun InsightsScreen(
 }
 
 @Composable
+private fun OptionChip(
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit
+) {
+    Box(
+        modifier = Modifier
+            .clip(ChipShape)
+            .background(if (selected) SkyAccent else Color(0xFF1E293B))
+            .border(1.dp, if (selected) SkyAccent else GlassBorder, ChipShape)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 12.dp, vertical = 7.dp)
+    ) {
+        Text(
+            text = label,
+            color = if (selected) Color(0xFF020617) else TextSecondary,
+            fontSize = 12.sp,
+            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium
+        )
+    }
+}
+
+@Composable
 private fun SectionLabel(text: String) {
     Text(
         text = text,
@@ -392,7 +525,7 @@ private fun SectionLabel(text: String) {
 
 @Composable
 private fun SetupRow(
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    icon: ImageVector,
     title: String,
     subtitle: String,
     done: Boolean,
@@ -424,9 +557,9 @@ private fun SetupRow(
 private fun StatCard(label: String, value: String, modifier: Modifier = Modifier) {
     Column(
         modifier = modifier
-            .clip(RoundedCornerShape(16.dp))
+            .clip(CardShape16)
             .background(GlassCard)
-            .border(1.dp, GlassBorder, RoundedCornerShape(16.dp))
+            .border(1.dp, GlassBorder, CardShape16)
             .padding(vertical = 14.dp, horizontal = 10.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {

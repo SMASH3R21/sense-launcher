@@ -1,11 +1,15 @@
 package com.senselauncher.ui.screens
 
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
-import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -29,6 +33,7 @@ import androidx.compose.material.icons.rounded.BatteryChargingFull
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Headphones
 import androidx.compose.material.icons.rounded.Insights
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Wifi
@@ -38,6 +43,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -46,13 +52,16 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.senselauncher.data.apps.AppInfo
+import com.senselauncher.data.apps.ResolvedDockItem
+import com.senselauncher.data.prefs.DockEntry
 import com.senselauncher.intelligence.LaunchSource
 import com.senselauncher.ui.LauncherUiState
 import com.senselauncher.ui.components.AppIconView
@@ -69,17 +78,38 @@ import java.util.Calendar
 import java.util.Date
 import java.util.Locale
 
-@OptIn(ExperimentalFoundationApi::class)
+private val HomeScrimBrush = Brush.verticalGradient(
+    colors = listOf(
+        Color(0x66020617),
+        Color(0x33020617),
+        Color(0x99020617)
+    )
+)
+private val CardShape16 = RoundedCornerShape(16.dp)
+private val CardShape24 = RoundedCornerShape(24.dp)
+private val CardShape26 = RoundedCornerShape(26.dp)
+private val TileShape = RoundedCornerShape(14.dp)
+private val PillShape = RoundedCornerShape(999.dp)
+private val SearchBarBg = Color(0xBB1E293B)
+private val DockBg = Color(0x990F172A)
+private val DockBorder = Color(0x22FFFFFF)
+private val BadgeBg = Color(0x991E293B)
+
 @Composable
 fun HomeScreen(
     state: LauncherUiState,
     appLookup: (String) -> AppInfo?,
+    pullDownProgress: () -> Float,
+    pullDownLabel: () -> String?,
     onLaunchApp: (String, LaunchSource) -> Unit,
     onLongPressApp: (AppInfo) -> Unit,
-    onOpenDrawer: () -> Unit,
+    onLaunchDockItem: (ResolvedDockItem) -> Unit,
+    onLongPressDockItem: (ResolvedDockItem) -> Unit,
+    onOpenSearch: () -> Unit,
     onOpenInsights: () -> Unit,
     onRequestUsageAccess: () -> Unit,
-    onDismissImportBanner: () -> Unit
+    onDismissImportBanner: () -> Unit,
+    modifier: Modifier = Modifier
 ) {
     var nowMillis by remember { mutableLongStateOf(System.currentTimeMillis()) }
     LaunchedEffect(Unit) {
@@ -89,16 +119,16 @@ fun HomeScreen(
             delay(millisUntilNextMinute.coerceAtLeast(1_000L))
         }
     }
-    val now = remember(nowMillis) { Date(nowMillis) }
-    val timeText = remember(nowMillis) {
-        SimpleDateFormat("h:mm", Locale.getDefault()).format(now)
-    }
-    val dateText = remember(nowMillis) {
-        SimpleDateFormat("EEEE, MMM d", Locale.getDefault()).format(now)
-    }
+
+    val timeFormatter = remember { SimpleDateFormat("h:mm", Locale.getDefault()) }
+    val dateFormatter = remember { SimpleDateFormat("EEEE, MMM d", Locale.getDefault()) }
+    val calendar = remember { Calendar.getInstance() }
+
+    val timeText = remember(nowMillis) { timeFormatter.format(Date(nowMillis)) }
+    val dateText = remember(nowMillis) { dateFormatter.format(Date(nowMillis)) }
     val greeting = remember(nowMillis) {
-        val hour = Calendar.getInstance().apply { timeInMillis = nowMillis }.get(Calendar.HOUR_OF_DAY)
-        when (hour) {
+        calendar.timeInMillis = nowMillis
+        when (calendar.get(Calendar.HOUR_OF_DAY)) {
             in 5..11 -> "Good morning"
             in 12..16 -> "Good afternoon"
             in 17..21 -> "Good evening"
@@ -106,32 +136,52 @@ fun HomeScreen(
         }
     }
 
+    val predApps = remember(state.predictions, state.appIndex) {
+        state.predictions.mapNotNull { pred ->
+            appLookup(pred.packageName)?.let { app -> pred to app }
+        }
+    }
+
     Box(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxSize()
-            .background(
-                Brush.verticalGradient(
-                    colors = listOf(
-                        Color(0x66020617),
-                        Color(0x33020617),
-                        Color(0x99020617)
-                    )
-                )
-            )
-            .pointerInput(Unit) {
-                var totalDrag = 0f
-                detectVerticalDragGestures(
-                    onDragStart = { totalDrag = 0f },
-                    onVerticalDrag = { _, dragAmount ->
-                        totalDrag += dragAmount
-                        if (totalDrag < -90f) {
-                            totalDrag = 0f
-                            onOpenDrawer()
-                        }
-                    }
-                )
-            }
+            .background(HomeScrimBrush)
     ) {
+        // Subtle pull-down indicator rendered purely via graphicsLayer (zero recomposition per drag frame)
+        Row(
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .windowInsetsPadding(WindowInsets.statusBars)
+                .padding(top = 6.dp)
+                .graphicsLayer {
+                    val p = pullDownProgress().coerceIn(0f, 1.2f)
+                    alpha = (p * 1.4f).coerceIn(0f, 1f)
+                    translationY = (p - 0.5f) * 28.dp.toPx()
+                    val s = 0.88f + 0.12f * p.coerceAtMost(1f)
+                    scaleX = s
+                    scaleY = s
+                }
+                .clip(PillShape)
+                .background(Color(0xDD0F172A))
+                .border(1.dp, GlassBorder, PillShape)
+                .padding(horizontal = 14.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.KeyboardArrowDown,
+                contentDescription = null,
+                tint = SkyAccent,
+                modifier = Modifier.size(16.dp)
+            )
+            Spacer(modifier = Modifier.width(6.dp))
+            Text(
+                text = pullDownLabel() ?: "Notifications",
+                color = TextPrimary,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Medium
+            )
+        }
+
         Column(
             modifier = Modifier
                 .fillMaxSize()
@@ -207,9 +257,9 @@ fun HomeScreen(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(16.dp))
+                        .clip(CardShape16)
                         .background(Color(0xCC064E3B))
-                        .border(1.dp, Color(0x5534D399), RoundedCornerShape(16.dp))
+                        .border(1.dp, Color(0x5534D399), CardShape16)
                         .padding(horizontal = 14.dp, vertical = 10.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
@@ -236,9 +286,9 @@ fun HomeScreen(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(16.dp))
+                        .clip(CardShape16)
                         .background(GlassCard)
-                        .border(1.dp, Color(0x4438BDF8), RoundedCornerShape(16.dp))
+                        .border(1.dp, Color(0x4438BDF8), CardShape16)
                         .clickable { onRequestUsageAccess() }
                         .padding(horizontal = 14.dp, vertical = 12.dp),
                     verticalAlignment = Alignment.CenterVertically
@@ -269,17 +319,13 @@ fun HomeScreen(
             Spacer(modifier = Modifier.weight(1f))
 
             // Smart Predictions Card
-            val predApps = state.predictions.mapNotNull { pred ->
-                appLookup(pred.packageName)?.let { app -> pred to app }
-            }
-
             if (predApps.isNotEmpty()) {
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(26.dp))
+                        .clip(CardShape26)
                         .background(GlassCard)
-                        .border(1.dp, GlassBorder, RoundedCornerShape(26.dp))
+                        .border(1.dp, GlassBorder, CardShape26)
                         .padding(horizontal = 16.dp, vertical = 16.dp)
                 ) {
                     Row(
@@ -321,7 +367,7 @@ fun HomeScreen(
 
                     Spacer(modifier = Modifier.height(14.dp))
 
-                    val rows = predApps.chunked(4)
+                    val rows = remember(predApps) { predApps.chunked(4) }
                     rows.forEachIndexed { idx, rowItems ->
                         if (idx > 0) Spacer(modifier = Modifier.height(12.dp))
                         Row(
@@ -329,26 +375,11 @@ fun HomeScreen(
                             horizontalArrangement = Arrangement.SpaceAround
                         ) {
                             rowItems.forEach { (_, app) ->
-                                Column(
-                                    horizontalAlignment = Alignment.CenterHorizontally,
-                                    modifier = Modifier
-                                        .width(68.dp)
-                                        .clip(RoundedCornerShape(14.dp))
-                                        .combinedClickable(
-                                            onClick = { onLaunchApp(app.packageName, LaunchSource.PREDICTION) },
-                                            onLongClick = { onLongPressApp(app) }
-                                        )
-                                        .padding(vertical = 4.dp)
-                                ) {
-                                    AppIconView(app = app, size = 50.dp)
-                                    Spacer(modifier = Modifier.height(6.dp))
-                                    Text(
-                                        text = app.label,
-                                        color = TextPrimary,
-                                        fontSize = 11.sp,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                        textAlign = TextAlign.Center
+                                key(app.packageName) {
+                                    HomePredictionTile(
+                                        app = app,
+                                        onClick = { onLaunchApp(app.packageName, LaunchSource.PREDICTION) },
+                                        onLongClick = { onLongPressApp(app) }
                                     )
                                 }
                             }
@@ -367,10 +398,10 @@ fun HomeScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(52.dp)
-                    .clip(RoundedCornerShape(26.dp))
-                    .background(Color(0xBB1E293B))
-                    .border(1.dp, GlassBorder, RoundedCornerShape(26.dp))
-                    .clickable { onOpenDrawer() }
+                    .clip(CardShape26)
+                    .background(SearchBarBg)
+                    .border(1.dp, GlassBorder, CardShape26)
+                    .clickable(onClick = onOpenSearch)
                     .padding(horizontal = 18.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
@@ -397,29 +428,25 @@ fun HomeScreen(
 
             Spacer(modifier = Modifier.height(14.dp))
 
-            // Bottom Dock
-            if (state.dockApps.isNotEmpty()) {
+            // Bottom Dock (supports both apps and pinned app shortcuts/services)
+            if (state.dockItems.isNotEmpty()) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(24.dp))
-                        .background(Color(0x990F172A))
-                        .border(1.dp, Color(0x22FFFFFF), RoundedCornerShape(24.dp))
+                        .clip(CardShape24)
+                        .background(DockBg)
+                        .border(1.dp, DockBorder, CardShape24)
                         .padding(horizontal = 12.dp, vertical = 12.dp),
                     horizontalArrangement = Arrangement.SpaceEvenly,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    state.dockApps.forEach { app ->
-                        Box(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(16.dp))
-                                .combinedClickable(
-                                    onClick = { onLaunchApp(app.packageName, LaunchSource.DOCK) },
-                                    onLongClick = { onLongPressApp(app) }
-                                )
-                                .padding(4.dp)
-                        ) {
-                            AppIconView(app = app, size = 54.dp)
+                    state.dockItems.forEach { item ->
+                        key(item.entry.storageKey) {
+                            DockItemView(
+                                item = item,
+                                onClick = { onLaunchDockItem(item) },
+                                onLongClick = { onLongPressDockItem(item) }
+                            )
                         }
                     }
                 }
@@ -430,17 +457,104 @@ fun HomeScreen(
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun HomePredictionTile(
+    app: AppInfo,
+    onClick: () -> Unit,
+    onLongClick: () -> Unit
+) {
+    val interactionSource = remember { MutableInteractionSource() }
+    val pressed by interactionSource.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (pressed) 0.92f else 1f,
+        animationSpec = spring(stiffness = Spring.StiffnessHigh),
+        label = "pred_press_scale"
+    )
+
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        modifier = Modifier
+            .width(68.dp)
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            }
+            .clip(TileShape)
+            .combinedClickable(
+                interactionSource = interactionSource,
+                indication = null,
+                onClick = onClick,
+                onLongClick = onLongClick
+            )
+            .padding(vertical = 4.dp)
+    ) {
+        AppIconView(app = app, size = 50.dp)
+        Spacer(modifier = Modifier.height(6.dp))
+        Text(
+            text = app.label,
+            color = TextPrimary,
+            fontSize = 11.sp,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            textAlign = TextAlign.Center
+        )
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun DockItemView(
+    item: ResolvedDockItem,
+    onClick: () -> Unit,
+    onLongClick: () -> Unit
+) {
+    val interactionSource = remember { MutableInteractionSource() }
+    val pressed by interactionSource.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (pressed) 0.90f else 1f,
+        animationSpec = spring(stiffness = Spring.StiffnessHigh),
+        label = "dock_press_scale"
+    )
+
+    val badge = if (item.entry is DockEntry.Shortcut) item.parentApp?.icon else null
+
+    Box(
+        modifier = Modifier
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            }
+            .clip(CardShape16)
+            .combinedClickable(
+                interactionSource = interactionSource,
+                indication = null,
+                onClick = onClick,
+                onLongClick = onLongClick
+            )
+            .padding(4.dp)
+    ) {
+        AppIconView(
+            bitmap = item.icon,
+            contentDescription = item.label,
+            fallbackLabel = item.label,
+            badgeBitmap = badge,
+            size = 54.dp
+        )
+    }
+}
+
 @Composable
 private fun ContextBadge(
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    icon: ImageVector,
     label: String,
     tint: Color
 ) {
     Row(
         modifier = Modifier
-            .clip(RoundedCornerShape(999.dp))
-            .background(Color(0x991E293B))
-            .border(1.dp, GlassBorder, RoundedCornerShape(999.dp))
+            .clip(PillShape)
+            .background(BadgeBg)
+            .border(1.dp, GlassBorder, PillShape)
             .padding(horizontal = 10.dp, vertical = 5.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {

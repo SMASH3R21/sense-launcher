@@ -39,24 +39,26 @@ class PredictionEngine(
     ): List<PredictionResult> {
         if (installedPackages.isEmpty()) return emptyList()
 
-        val eligible = installedPackages.filter { it !in excludedPackages }
-        if (eligible.isEmpty()) return emptyList()
+        val eligibleSet = if (excludedPackages.isEmpty()) {
+            installedPackages
+        } else {
+            installedPackages.filterTo(HashSet()) { it !in excludedPackages }
+        }
+        if (eligibleSet.isEmpty()) return emptyList()
 
         val eventsByPkg = events
-            .filter { it.packageName in eligible }
+            .filter { it.packageName in eligibleSet }
             .groupBy { it.packageName }
 
-        val totalTransitionCount = transitionsFromPrevious
-            .filter { it.toPackage in eligible }
+        val eligibleTransitions = transitionsFromPrevious.filter { it.toPackage in eligibleSet }
+        val totalTransitionCount = eligibleTransitions
             .sumOf { it.count }
             .toDouble()
 
-        val transitionMap = transitionsFromPrevious
-            .filter { it.toPackage in eligible }
-            .associateBy { it.toPackage }
+        val transitionMap = eligibleTransitions.associateBy { it.toPackage }
 
         // Pre-compute max raw frequency for normalization
-        val rawResults = eligible.mapNotNull { pkg ->
+        val rawResults = eligibleSet.mapNotNull { pkg ->
             val pkgEvents = eventsByPkg[pkg].orEmpty()
             val transition = transitionMap[pkg]
             if (pkgEvents.isEmpty() && transition == null) return@mapNotNull null
