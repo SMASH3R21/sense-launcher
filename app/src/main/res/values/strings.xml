@@ -1,4 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Sense Launcher</string>
+    <string name="accessibility_service_label">Sense Pull-Down Gesture Fallback</string>
+    <string name="accessibility_service_description">Optional fallback used only to pull down Notifications or Quick Settings on devices that block standard expansion. Reads no screen content.</string>
 </resources>

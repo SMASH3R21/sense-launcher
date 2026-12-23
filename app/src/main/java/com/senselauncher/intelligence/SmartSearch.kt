@@ -20,7 +20,7 @@ object SmartSearch {
         if (clean.isEmpty()) return apps
 
         return apps.mapNotNull { app ->
-            val matchScore = computeMatchScore(clean, app.label.lowercase(), app.packageName.lowercase())
+            val matchScore = computeMatchScore(clean, app)
             if (matchScore <= 0.0) return@mapNotNull null
 
             val usageBoost = (predictionScores[app.packageName] ?: 0.0) * 1.4
@@ -30,16 +30,16 @@ object SmartSearch {
             .map { it.first }
     }
 
-    private fun computeMatchScore(query: String, label: String, pkg: String): Double {
+    private fun computeMatchScore(query: String, app: AppInfo): Double {
+        val label = app.labelLower
+        val pkg = app.pkgLower
         if (label == query) return 10.0
         if (label.startsWith(query)) return 7.5 + (query.length.toDouble() / label.length.coerceAtLeast(1))
 
-        val words = label.split(" ", "-", "_").filter { it.isNotBlank() }
-        if (words.any { it.startsWith(query) }) return 6.0
+        if (app.words.any { it.startsWith(query) }) return 6.0
 
         // Acronym match: "gm" -> "Google Maps"
-        val acronym = words.mapNotNull { it.firstOrNull() }.joinToString("")
-        if (acronym.startsWith(query) && query.length >= 2) return 5.5
+        if (app.acronym.startsWith(query) && query.length >= 2) return 5.5
 
         if (label.contains(query)) return 4.0
         if (pkg.contains(query)) return 2.2
