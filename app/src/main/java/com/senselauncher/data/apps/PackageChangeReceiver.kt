@@ -9,7 +9,10 @@ class PackageChangeReceiver : BroadcastReceiver() {
         when (intent?.action) {
             Intent.ACTION_PACKAGE_ADDED,
             Intent.ACTION_PACKAGE_REMOVED,
-            Intent.ACTION_PACKAGE_CHANGED -> AppRepository.notifyPackageChanged()
+            Intent.ACTION_PACKAGE_CHANGED -> {
+                val pkg = intent.data?.schemeSpecificPart
+                AppRepository.notifyPackageChanged(pkg)
+            }
         }
     }
 }

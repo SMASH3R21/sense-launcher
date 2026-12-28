@@ -1,10 +1,15 @@
 package com.senselauncher.ui.screens
 
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -25,6 +30,7 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
@@ -42,11 +48,20 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -66,33 +81,86 @@ import com.senselauncher.ui.theme.SkyAccent
 import com.senselauncher.ui.theme.TextMuted
 import com.senselauncher.ui.theme.TextPrimary
 import com.senselauncher.ui.theme.TextSecondary
+import kotlinx.coroutines.delay
+
+private val DrawerBg = Color(0xEB020617)
+private val SearchInputBg = Color(0xFF1E293B)
+private val DrawerSearchShape = RoundedCornerShape(24.dp)
+private val CloseBtnShape = RoundedCornerShape(22.dp)
+private val ChipShape = RoundedCornerShape(999.dp)
+private val CardShape16 = RoundedCornerShape(16.dp)
+private val CardShape18 = RoundedCornerShape(18.dp)
+private val TileShape = RoundedCornerShape(14.dp)
+private val HandleShape = RoundedCornerShape(999.dp)
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun AppDrawerScreen(
     state: LauncherUiState,
+    gridState: LazyGridState,
+    nestedScrollConnection: NestedScrollConnection,
     appLookup: (String) -> AppInfo?,
+    focusSearchOnOpen: Boolean,
+    onSearchFocusConsumed: () -> Unit,
     onSearchChanged: (String) -> Unit,
     onCategorySelected: (AppCategory) -> Unit,
     onLaunchApp: (String, LaunchSource) -> Unit,
     onLongPressApp: (AppInfo) -> Unit,
     onWebSearch: (String) -> Unit,
-    onClose: () -> Unit
+    onClose: () -> Unit,
+    modifier: Modifier = Modifier
 ) {
+    val searchFocusRequester = remember { FocusRequester() }
+    val keyboardController = LocalSoftwareKeyboardController.current
+
+    LaunchedEffect(focusSearchOnOpen) {
+        if (focusSearchOnOpen) {
+            // Brief delay ensures the TextField is attached and laid out before requesting IME
+            delay(80L)
+            runCatching { searchFocusRequester.requestFocus() }
+            keyboardController?.show()
+            onSearchFocusConsumed()
+        }
+    }
+
+    val topStrip = remember(state.predictions, state.appIndex, state.searchQuery, state.selectedCategory) {
+        if (state.searchQuery.isBlank() && state.selectedCategory == AppCategory.ALL && state.predictions.isNotEmpty()) {
+            state.predictions.take(4).mapNotNull { appLookup(it.packageName) }
+        } else {
+            emptyList()
+        }
+    }
+
     Column(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxSize()
-            .background(Color(0xE8020617))
+            .background(DrawerBg)
             .windowInsetsPadding(WindowInsets.statusBars)
             .windowInsetsPadding(WindowInsets.navigationBars)
             .imePadding()
             .padding(horizontal = 16.dp)
     ) {
+        // Subtle grab handle at top
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(top = 8.dp, bottom = 4.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            Box(
+                modifier = Modifier
+                    .width(36.dp)
+                    .height(4.dp)
+                    .clip(HandleShape)
+                    .background(Color(0x44FFFFFF))
+            )
+        }
+
         // Header & close button
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(top = 6.dp, bottom = 10.dp),
+                .padding(top = 4.dp, bottom = 10.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             // Search input
@@ -100,9 +168,9 @@ fun AppDrawerScreen(
                 modifier = Modifier
                     .weight(1f)
                     .height(48.dp)
-                    .clip(RoundedCornerShape(24.dp))
-                    .background(Color(0xFF1E293B))
-                    .border(1.dp, GlassBorder, RoundedCornerShape(24.dp))
+                    .clip(DrawerSearchShape)
+                    .background(SearchInputBg)
+                    .border(1.dp, GlassBorder, DrawerSearchShape)
                     .padding(horizontal = 14.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
@@ -138,7 +206,9 @@ fun AppDrawerScreen(
                                 }
                             }
                         ),
-                        modifier = Modifier.fillMaxWidth()
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .focusRequester(searchFocusRequester)
                     )
                 }
                 if (state.searchQuery.isNotEmpty()) {
@@ -158,8 +228,8 @@ fun AppDrawerScreen(
                 onClick = onClose,
                 modifier = Modifier
                     .size(44.dp)
-                    .clip(RoundedCornerShape(22.dp))
-                    .background(Color(0xFF1E293B))
+                    .clip(CloseBtnShape)
+                    .background(SearchInputBg)
             ) {
                 Icon(
                     imageVector = Icons.Rounded.KeyboardArrowDown,
@@ -175,16 +245,20 @@ fun AppDrawerScreen(
             contentPadding = PaddingValues(vertical = 4.dp),
             modifier = Modifier.fillMaxWidth()
         ) {
-            items(AppCategory.entries) { cat ->
+            items(
+                items = AppCategory.entries,
+                key = { it.name },
+                contentType = { "chip" }
+            ) { cat ->
                 val selected = cat == state.selectedCategory
                 Box(
                     modifier = Modifier
-                        .clip(RoundedCornerShape(999.dp))
-                        .background(if (selected) SkyAccent else Color(0xFF1E293B))
+                        .clip(ChipShape)
+                        .background(if (selected) SkyAccent else SearchInputBg)
                         .border(
                             width = 1.dp,
                             color = if (selected) SkyAccent else GlassBorder,
-                            shape = RoundedCornerShape(999.dp)
+                            shape = ChipShape
                         )
                         .clickable { onCategorySelected(cat) }
                         .padding(horizontal = 14.dp, vertical = 7.dp)
@@ -207,9 +281,9 @@ fun AppDrawerScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(bottom = 10.dp)
-                    .clip(RoundedCornerShape(16.dp))
+                    .clip(CardShape16)
                     .background(Color(0xCC064E3B))
-                    .border(1.dp, Color(0x5534D399), RoundedCornerShape(16.dp))
+                    .border(1.dp, Color(0x5534D399), CardShape16)
                     .padding(horizontal = 16.dp, vertical = 12.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
@@ -232,72 +306,87 @@ fun AppDrawerScreen(
             }
         }
 
-        // Apps grid
+        // Apps grid with nested scroll hooked to interactive drawer close
         val launchSource = if (state.searchQuery.isNotBlank()) LaunchSource.SEARCH else LaunchSource.DRAWER
 
         LazyVerticalGrid(
+            state = gridState,
             columns = GridCells.Fixed(4),
             verticalArrangement = Arrangement.spacedBy(14.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             contentPadding = PaddingValues(top = 6.dp, bottom = 24.dp),
-            modifier = Modifier.weight(1f)
+            modifier = Modifier
+                .weight(1f)
+                .nestedScroll(nestedScrollConnection)
         ) {
-            // Smart top strip when browsing all apps without search
-            if (state.searchQuery.isBlank() && state.selectedCategory == AppCategory.ALL && state.predictions.isNotEmpty()) {
-                val topStrip = state.predictions.take(4).mapNotNull { appLookup(it.packageName) }
-                if (topStrip.isNotEmpty()) {
-                    item(span = { GridItemSpan(4) }) {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(18.dp))
-                                .background(GlassCard)
-                                .border(1.dp, GlassBorder, RoundedCornerShape(18.dp))
-                                .padding(vertical = 10.dp, horizontal = 8.dp)
+            if (topStrip.isNotEmpty()) {
+                item(
+                    key = "suggested_strip",
+                    span = { GridItemSpan(4) },
+                    contentType = "suggested"
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(CardShape18)
+                            .background(GlassCard)
+                            .border(1.dp, GlassBorder, CardShape18)
+                            .padding(vertical = 10.dp, horizontal = 8.dp)
+                    ) {
+                        Text(
+                            text = "SUGGESTED NOW",
+                            color = SkyAccent,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Bold,
+                            letterSpacing = 1.sp,
+                            modifier = Modifier.padding(start = 8.dp, bottom = 8.dp)
+                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceAround
                         ) {
-                            Text(
-                                text = "SUGGESTED NOW",
-                                color = SkyAccent,
-                                fontSize = 10.sp,
-                                fontWeight = FontWeight.Bold,
-                                letterSpacing = 1.sp,
-                                modifier = Modifier.padding(start = 8.dp, bottom = 8.dp)
-                            )
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceAround
-                            ) {
-                                topStrip.forEach { app ->
-                                    DrawerAppTile(
-                                        app = app,
-                                        onClick = { onLaunchApp(app.packageName, LaunchSource.PREDICTION) },
-                                        onLongClick = { onLongPressApp(app) }
-                                    )
-                                }
+                            topStrip.forEach { app ->
+                                DrawerAppTile(
+                                    app = app,
+                                    onClick = { onLaunchApp(app.packageName, LaunchSource.PREDICTION) },
+                                    onLongClick = { onLongPressApp(app) }
+                                )
                             }
                         }
                     }
                 }
             }
 
-            items(state.searchResults, key = { it.packageName }) { app ->
+            items(
+                items = state.searchResults,
+                key = { it.packageName },
+                contentType = { "app" }
+            ) { app ->
                 DrawerAppTile(
                     app = app,
                     onClick = { onLaunchApp(app.packageName, launchSource) },
-                    onLongClick = { onLongPressApp(app) }
+                    onLongClick = { onLongPressApp(app) },
+                    modifier = Modifier.animateItem(
+                        fadeInSpec = spring(stiffness = Spring.StiffnessMedium),
+                        placementSpec = spring(stiffness = Spring.StiffnessMediumLow)
+                    )
                 )
             }
 
             // Web search fallback when query is entered
             if (state.searchQuery.isNotBlank()) {
-                item(span = { GridItemSpan(4) }) {
+                item(
+                    key = "web_search",
+                    span = { GridItemSpan(4) },
+                    contentType = "web_search"
+                ) {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(top = 8.dp)
-                            .clip(RoundedCornerShape(16.dp))
-                            .background(Color(0xFF1E293B))
-                            .border(1.dp, GlassBorder, RoundedCornerShape(16.dp))
+                            .clip(CardShape16)
+                            .background(SearchInputBg)
+                            .border(1.dp, GlassBorder, CardShape16)
                             .clickable { onWebSearch(state.searchQuery) }
                             .padding(horizontal = 16.dp, vertical = 14.dp),
                         verticalAlignment = Alignment.CenterVertically
@@ -327,13 +416,28 @@ fun AppDrawerScreen(
 private fun DrawerAppTile(
     app: AppInfo,
     onClick: () -> Unit,
-    onLongClick: () -> Unit
+    onLongClick: () -> Unit,
+    modifier: Modifier = Modifier
 ) {
+    val interactionSource = remember { MutableInteractionSource() }
+    val pressed by interactionSource.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (pressed) 0.92f else 1f,
+        animationSpec = spring(stiffness = Spring.StiffnessHigh),
+        label = "drawer_press_scale"
+    )
+
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
-        modifier = Modifier
-            .clip(RoundedCornerShape(14.dp))
+        modifier = modifier
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            }
+            .clip(TileShape)
             .combinedClickable(
+                interactionSource = interactionSource,
+                indication = null,
                 onClick = onClick,
                 onLongClick = onLongClick
             )
